@@ -1,16 +1,28 @@
 import { Plugin, requestUrl } from 'obsidian';
 
 const reporters = new WeakMap<Plugin, (name: string, error?: unknown) => void>();
-export function diagnosticError(value: unknown, seen = new WeakSet<object>()): unknown {
-  const clean = (text: string) => text.replace(/(?:bearer\s+|["']?(?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|password|secret)["']?\s*[:=]\s*["']?)[^\s,;"'&}]+|sk-[a-zA-Z0-9_-]{12,}/gi, '[credential]');
+export function diagnosticPaths(plugin: Plugin): string[] {
+  return plugin.app?.vault?.getFiles?.().map(file => file.path) ?? [];
+}
+export function diagnosticError(value: unknown, seen = new WeakSet<object>(), paths: string[] = []): unknown {
+  return serializeError(value, seen, paths.filter(Boolean).sort((a, b) => b.length - a.length));
+}
+function serializeError(value: unknown, seen: WeakSet<object>, paths: string[]): unknown {
+  const clean = (text: string) => {
+    text = text.replace(/(?:bearer\s+|["']?(?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|password|secret)["']?\s*[:=]\s*["']?)[^\s,;"'&}]+|sk-[a-zA-Z0-9_-]{12,}/gi, '[credential]');
+    for (const path of paths) {
+      text = text.split(path).join('[note path]').split(path.split('/').join('\\')).join('[note path]');
+    }
+    return text.replace(/(?:[A-Za-z]:[\\/])?(?:[^\s"'<>:()]+[\\/])*[^\s"'<>:()]+\.md\b/gi, '[note path]');
+  };
   if (!value || typeof value !== 'object') return clean(String(value));
   if (seen.has(value)) return '[Circular error reference]';
   seen.add(value);
   const error = value as Error & { cause?: unknown; errors?: unknown[] };
   return { kind: clean(error.name || 'Error'), message: clean(error.message || String(value)),
     stack: clean(error.stack || ''),
-    ...('cause' in error ? { cause: diagnosticError(error.cause, seen) } : {}),
-    ...(Array.isArray(error.errors) ? { errors: error.errors.map(item => diagnosticError(item, seen)) } : {}) };
+    ...('cause' in error ? { cause: serializeError(error.cause, seen, paths) } : {}),
+    ...(Array.isArray(error.errors) ? { errors: error.errors.map(item => serializeError(item, seen, paths)) } : {}) };
 }
 export function recordPluginDiagnostic(plugin: Plugin, name: string, error?: unknown): void {
   try { reporters.get(plugin)?.(name, error); } catch { /* Diagnostics must not affect plugin work. */ }
@@ -46,7 +58,7 @@ export function installPluginDiagnostics(plugin: Plugin): void {
   const record = (name: string, error?: unknown) => {
     if (!active) return;
     if (pending.length >= 64) { if (error === undefined) return; pending.shift(); }
-    const exception = error === undefined ? undefined : diagnosticError(error);
+    const exception = error === undefined ? undefined : diagnosticError(error, new WeakSet<object>(), diagnosticPaths(plugin));
     pending.push(JSON.stringify({service: plugin.manifest.id, ddsource: 'obsidian', message: name,
       status: exception ? 'error' : 'info', version: plugin.manifest.version,
       ddtags: 'env:production,platform:' + platform, date: new Date().toISOString(),

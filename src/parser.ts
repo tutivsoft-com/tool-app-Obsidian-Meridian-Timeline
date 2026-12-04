@@ -1,5 +1,4 @@
 import { sourceWithoutTimeline } from "./timeline-output.ts";
-import { diagnostics } from "./diagnostics.ts";
 import type { ParseResult, ParsedDate, ReviewItem, TimelineEvent } from "./types";
 
 const MONTHS: Record<string, number> = {
@@ -205,9 +204,14 @@ export function parseNote(path: string, source: string, dateProperties: string[]
     events.push(event);
   }
   for (const pattern of contentPatterns) {
-    try {
-      const regex = new RegExp(pattern, "gi");
-      for (const match of body.matchAll(regex)) {
+    let regex: RegExp;
+    try { regex = new RegExp(pattern, "gi"); }
+    catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      review.push({ path, title, reason: "unparseable", detail: `Invalid content pattern "${pattern}".` });
+      continue;
+    }
+    for (const match of body.matchAll(regex)) {
         const raw = match[1] ?? match[0];
         const parsed = parseDateValue(raw, eras);
         if (parsed) {
@@ -218,8 +222,6 @@ export function parseNote(path: string, source: string, dateProperties: string[]
         }
         else review.push({ path, title, reason: "unparseable", raw, detail: `Content pattern “${pattern}” matched text that is not a supported date.` });
       }
-    } catch (caughtError1) {
-diagnostics.failure("parser.caught_2", caughtError1); review.push({ path, title, reason: "unparseable", detail: `Invalid content pattern “${pattern}”.` }); }
   }
   // A note date repeated by a body milestone is metadata for that event.
   const bodyEvents = events.filter(event => event.sourceProperty === undefined);

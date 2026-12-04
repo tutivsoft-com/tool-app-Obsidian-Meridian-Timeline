@@ -258,6 +258,7 @@ return diagnostics.guard("main.timer_9", () => {
       if ((this.scopePaths && !this.scopePaths.has(file.path)) || ignoredPath(file.path, this.settings.ignoredFolders, this.settings.ignoredPatterns)) continue;
       const content = await this.app.vault.cachedRead(file);
       if (content.startsWith(GENERATED_NOTE)) continue;
+      if (!file.stat || !Number.isFinite(file.stat.mtime) || !Number.isFinite(file.stat.size)) return true;
       included++;
       const previousHash = snapshot.sourceHashes?.[file.path];
       if (previousHash !== undefined) {
@@ -352,29 +353,44 @@ try {
       if (this.scopePaths?.size === 0) throw new Error("No selected Markdown notes remain. Select an existing note or folder again.");
       const candidates = this.app.vault.getMarkdownFiles().filter((file) => (!this.scopePaths || this.scopePaths.has(file.path)) && !ignoredPath(file.path, this.settings.ignoredFolders, this.settings.ignoredPatterns));
       const files: TFile[] = [];
-      for (const candidate of candidates) if (!(await this.app.vault.cachedRead(candidate)).startsWith(GENERATED_NOTE)) files.push(candidate);
+      const metadata = new Map<TFile, { mtime: number; size: number }>();
+      for (const candidate of candidates) {
+        if ((await this.app.vault.cachedRead(candidate)).startsWith(GENERATED_NOTE)) continue;
+        const stat = candidate.stat;
+        if (!stat || !Number.isFinite(stat.mtime) || !Number.isFinite(stat.size)) {
+          throw new Error("A note has no file metadata yet. Wait for Obsidian to finish loading, then select Refresh. No usage was consumed.");
+        }
+        metadata.set(candidate, { mtime: stat.mtime, size: stat.size });
+        files.push(candidate);
+      }
       if (!files.length) throw new Error("No eligible Markdown notes remain in this scope. Check ignored folders and select a note or folder again.");
       if(!this.settings.billingAccountLinked || !this.settings.billingAccessToken)throw new Error("Connect your account in plugin settings to create a timeline using your free allowance.");
-      const source=JSON.stringify(files.map(f=>[f.path,f.stat.mtime,f.stat.size]));
       const modified: Record<string, number> = {};
       const sourceHashes: Record<string, string> = {};
       const hash = settingsHash(this.settings); const events: TimelineEvent[] = []; const review: CachedNote["review"] = [];
       for (let index = 0; index < files.length; index++) {
-        if (controller.signal.aborted) throw new Error("Timeline scan cancelled. No usage was consumed.");
+        if (controller.signal.aborted) throw Object.assign(new Error("Timeline scan cancelled. No usage was consumed."), { name: "AbortError" });
         const file = files[index]; const cached = this.settings.cache[file.path];
         const noteSource = await this.app.vault.cachedRead(file);
+        const currentStat = file.stat;
+        if (!currentStat || !Number.isFinite(currentStat.mtime) || !Number.isFinite(currentStat.size)) {
+          throw new Error("A note has no file metadata yet. Wait for Obsidian to finish loading, then select Refresh. No usage was consumed.");
+        }
+        const stat = { mtime: currentStat.mtime, size: currentStat.size };
+        metadata.set(file, stat);
         sourceHashes[file.path] = stableId(timelineSourceText(noteSource));
         let result: CachedNote;
-        if (cached && cached.mtime === file.stat.mtime && cached.size === file.stat.size && cached.settingsHash === hash) result = cached;
-        else { const parsed = parseNote(file.path, noteSource, this.settings.dateProperties, this.settings.contentPatterns, this.settings.eraLabels); result = { mtime: file.stat.mtime, size: file.stat.size, settingsHash: hash, events: parsed.events, review: parsed.review }; /* New results remain session-memory until useful reveal. */ }
+        if (cached && cached.mtime === stat.mtime && cached.size === stat.size && cached.settingsHash === hash) result = cached;
+        else { const parsed = parseNote(file.path, noteSource, this.settings.dateProperties, this.settings.contentPatterns, this.settings.eraLabels); result = { mtime: stat.mtime, size: stat.size, settingsHash: hash, events: parsed.events, review: parsed.review }; /* New results remain session-memory until useful reveal. */ }
         const ownWrite = this.settings.generatedNoteStats?.[file.path];
-        modified[file.path] = ownWrite && ownWrite.mtime === file.stat.mtime && ownWrite.size === file.stat.size ? ownWrite.sourceMtime : file.stat.mtime;
+        modified[file.path] = ownWrite && ownWrite.mtime === stat.mtime && ownWrite.size === stat.size ? ownWrite.sourceMtime : stat.mtime;
         events.push(...result.events);
         if (this.timelineMode === "combined") events.push(modifiedEvent(file.path, modified[file.path]));
         review.push(...result.review); onProgress(index + 1, files.length);
       }
-      if (controller.signal.aborted) throw new Error("Timeline scan cancelled. No usage was consumed.");
+      if (controller.signal.aborted) throw Object.assign(new Error("Timeline scan cancelled. No usage was consumed."), { name: "AbortError" });
       events.sort((a, b) => a.start - b.start || a.title.localeCompare(b.title));
+      const source=JSON.stringify(files.map(f=>[f.path,metadata.get(f)!.mtime,metadata.get(f)!.size]));
       const result = { events, review };
       // Meter only after the scan has completed successfully. The in-flight
       // promise above coalesces duplicate opens/refreshes into one operation.

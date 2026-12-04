@@ -1,4 +1,4 @@
-import { diagnosticError, recordPluginDiagnostic } from './plugin-diagnostics';
+import { diagnosticPaths, diagnosticError, recordPluginDiagnostic } from './plugin-diagnostics';
 import { diagnostics } from "./diagnostics";
 import { App, Modal, Notice, Plugin, Setting } from "obsidian";
 import type { Command } from "obsidian";
@@ -37,8 +37,8 @@ function isError(value: unknown): value is Error {
   return value instanceof Error || Object.prototype.toString.call(value) === "[object Error]";
 }
 
-function safeDetail(value: unknown): string {
-  if (isError(value)) return JSON.stringify(diagnosticError(value));
+function safeDetail(value: unknown, paths: string[] = []): string {
+  if (isError(value)) return JSON.stringify(diagnosticError(value, new WeakSet<object>(), paths));
   if (!value || typeof value !== "object" || Array.isArray(value)) return "[detail omitted]";
 
   const safe: Record<string, string | number | boolean | null> = {};
@@ -327,7 +327,7 @@ return diagnostics.guard("plugin-support.event_19", () => {
     }
     const safeEvent = /^[a-z0-9][a-z0-9._-]{0,99}$/i.test(event) ? event : "invalid_event";
     const entry: LogEntry = { at: new Date().toISOString(), level, event: safeEvent };
-    if (detail !== undefined) entry.detail = safeDetail(detail);
+    if (detail !== undefined) entry.detail = safeDetail(detail, isError(detail) ? diagnosticPaths(this.plugin) : []);
     this.entries.push(entry);
     if (this.entries.length > this.maxEntries) {
       const removed = this.entries.length - this.maxEntries;

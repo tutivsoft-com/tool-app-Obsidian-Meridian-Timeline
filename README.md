@@ -2,6 +2,10 @@
 
 Build timelines from dated notes and save the selected timeline output.
 
+## Preparing version 3.4.88
+
+Keeps timeline content and file metadata coherent and improves scan recovery and diagnostics. Local build and tests passed. Community publication is pending.
+
 ## Use
 
 Install or update the plugin through Obsidian Community plugins, enable it, and open its settings. Use the existing plugin commands for the selected note, text or files. Existing preferences and local recovery records are retained.
@@ -20,7 +24,7 @@ Account requests send authentication and billing information to Constance. Passw
 
 Uncertain older billing records are retained and are never replayed as new v2 charges. Connect the original account and contact support if an earlier operation needs recovery.
 
-## Release 3.4.83
+## Earlier release 3.4.83
 
 Improves timeline settings, date matching, and navigation. [Release on GitHub](https://github.com/tutivsoft-com/tool-app-Obsidian-Meridian-Timeline/releases/tag/3.4.83).
 
