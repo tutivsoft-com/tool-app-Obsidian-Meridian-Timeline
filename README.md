@@ -2,9 +2,9 @@
 
 Build timelines from dated notes and save the selected timeline output.
 
-## Preparing version 3.4.88
+## Release 3.4.88
 
-Keeps timeline content and file metadata coherent and improves scan recovery and diagnostics. Local build and tests passed. Community publication is pending.
+Keeps timeline content and file metadata coherent and improves scan recovery and diagnostics. Local build and tests passed. [Published on GitHub](https://github.com/tutivsoft-com/tool-app-Obsidian-Meridian-Timeline/releases/tag/3.4.88) and confirmed in Obsidian Community on 4 December 2026.
 
 ## Use
 
